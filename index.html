@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 자막 생성기 - SRT Studio</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans KR -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans KR', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* 커스텀 스크롤바 및 미세 스타일 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(71, 85, 105, 0.8);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 1);
+    }
+    .subtitle-active {
+      border-color: #6366f1 !important;
+      background-color: rgba(99, 102, 241, 0.12) !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-indigo-500 selection:text-white">
+
+  <!-- 알림 토스트 컨테이너 (alert() 대체) -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- 상단 헤더 -->
+  <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <i data-lucide="subtitles" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            AI 자막 생성기
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">SRT Studio</span>
+          </h1>
+          <p class="text-xs text-slate-400 hidden sm:block">브라우저 내장 Whisper AI 및 API 기반 자동 자막 추출기</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnSampleDemo" class="text-xs sm:text-sm px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+          <span>샘플 자막 테스트</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 워크스페이스 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- 좌측 패널: 미디어 업로드, 플레이어 및 AI 엔진 설정 (5컬럼) -->
+    <section class="lg:col-span-5 flex flex-col gap-5">
+
+      <!-- 1. 파일 업로드 & 미리보기 카드 -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+            <i data-lucide="film" class="w-4 h-4 text-indigo-400"></i>
+            1. 영상 / 오디오 업로드
+          </h2>
+          <button id="btnChangeFile" class="hidden text-xs text-indigo-400 hover:text-indigo-300 font-medium">
+            다른 파일 선택
+          </button>
+        </div>
+
+        <!-- 드래그 앤 드롭 영역 -->
+        <div id="dropZone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 bg-slate-950/60 hover:bg-indigo-500/5 rounded-xl p-6 text-center cursor-pointer transition-all group">
+          <input type="file" id="fileInput" accept="video/*,audio/*,.mp4,.webm,.mov,.mkv,.mp3,.wav,.m4a" class="hidden" />
+          <div class="w-12 h-12 rounded-2xl bg-slate-800 group-hover:bg-indigo-500/20 text-slate-400 group-hover:text-indigo-400 mx-auto flex items-center justify-center mb-3 transition">
+            <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+          </div>
+          <p class="text-sm font-medium text-slate-200 mb-1">영상 또는 음성 파일을 드래그하거나 클릭하세요</p>
+          <p class="text-xs text-slate-400">MP4, WebM, MOV, MKV, MP3, WAV, M4A 지원</p>
+        </div>
+
+        <!-- 미디어 플레이어 영역 (업로드 후 표시) -->
+        <div id="mediaWrapper" class="hidden flex-col gap-3">
+          <div class="relative rounded-xl overflow-hidden bg-black border border-slate-800 aspect-video flex items-center justify-center">
+            <video id="videoPlayer" class="w-full h-full object-contain" controls playsinline></video>
+            <!-- 현재 재생 중인 자막 오버레이 -->
+            <div id="videoSubtitleOverlay" class="pointer-events-none absolute bottom-10 left-4 right-4 text-center hidden">
+              <span class="inline-block bg-black/75 text-white text-xs sm:text-sm px-3 py-1.5 rounded-lg backdrop-blur-sm shadow-lg leading-relaxed"></span>
+            </div>
+          </div>
+
+          <!-- 파일 정보 및 오디오 파형 바 -->
+          <div class="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3">
+            <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+              <span id="fileNameDisplay" class="font-medium text-slate-200 truncate max-w-[65%]">video.mp4</span>
+              <span id="fileMetaDisplay">00:00 • 0 MB</span>
+            </div>
+            <canvas id="waveformCanvas" class="w-full h-10 rounded-lg bg-slate-900 cursor-pointer"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 언어 및 음성 인식 엔진 설정 카드 -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col gap-4">
+        <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+          <i data-lucide="cpu" class="w-4 h-4 text-indigo-400"></i>
+          2. 언어 및 인식 방식 설정
+        </h2>
+
+        <!-- 언어 선택 (기본: 자동 인식) -->
+        <div>
+          <label for="languageSelect" class="block text-xs font-medium text-slate-400 mb-1.5">음성 언어 선택</label>
+          <select id="languageSelect" class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 outline-none transition">
+            <option value="auto" selected>✨ 자동 인식 (Auto-Detect)</option>
+            <option value="korean">🇰🇷 한국어 (Korean)</option>
+            <option value="english">🇺🇸 영어 (English)</option>
+            <option value="japanese">🇯🇵 일본어 (Japanese)</option>
+            <option value="chinese">🇨🇳 중국어 (Chinese)</option>
+            <option value="indonesian">🇮🇩 인도네시아어 (Indonesian)</option>
+            <option value="spanish">🇪🇸 스페인어 (Spanish)</option>
+            <option value="french">🇫🇷 프랑스어 (French)</option>
+            <option value="german">🇩🇪 독일어 (German)</option>
+            <option value="vietnamese">🇻🇳 베트남어 (Vietnamese)</option>
+            <option value="thai">🇹🇭 태국어 (Thai)</option>
+          </select>
+        </div>
+
+        <!-- 엔진 선택 탭 -->
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">음성 인식 엔진</label>
+          <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button type="button" data-engine="local" class="engine-tab active-tab py-2 px-2 rounded-lg text-xs font-medium transition bg-indigo-600 text-white shadow">
+              내장 AI (무료)
+            </button>
+            <button type="button" data-engine="api" class="engine-tab py-2 px-2 rounded-lg text-xs font-medium transition text-slate-400 hover:text-slate-200">
+              Whisper API
+            </button>
+            <button type="button" data-engine="mic" class="engine-tab py-2 px-2 rounded-lg text-xs font-medium transition text-slate-400 hover:text-slate-200">
+              실시간 음성
+            </button>
+          </div>
+        </div>
+
+        <!-- 옵션 A: 브라우저 내장 AI (Transformers.js) -->
+        <div id="panelLocal" class="engine-panel flex flex-col gap-3 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5">
+          <div>
+            <label for="modelSelect" class="block text-xs font-medium text-slate-300 mb-1">Whisper 온디바이스 모델</label>
+            <select id="modelSelect" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 outline-none">
+              <option value="Xenova/whisper-tiny">Whisper Tiny (약 40MB · 매우 빠름 · 다국어 지원)</option>
+              <option value="Xenova/whisper-base" selected>Whisper Base (약 75MB · 균형 잡힌 정확도 · 권장)</option>
+              <option value="Xenova/whisper-small">Whisper Small (약 240MB · 높은 정확도 · 한국어 추천)</option>
+            </select>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            * 서버 전송 없이 브라우저(WebGPU/WASM)에서 직접 음성을 추출해 변환합니다. 최초 1회 모델 다운로드 후 캐시됩니다.
+          </p>
+        </div>
+
+        <!-- 옵션 B: OpenAI / 호환 Whisper API -->
+        <div id="panelApi" class="engine-panel hidden flex-col gap-3 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5">
+          <div>
+            <label for="apiEndpoint" class="block text-xs font-medium text-slate-300 mb-1">API 엔드포인트</label>
+            <input type="text" id="apiEndpoint" value="https://api.openai.com/v1/audio/transcriptions" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 outline-none" />
+          </div>
+          <div>
+            <label for="apiKeyInput" class="block text-xs font-medium text-slate-300 mb-1">API Key (sk-...)</label>
+            <input type="password" id="apiKeyInput" placeholder="OpenAI 또는 호환 API 키 입력 (브라우저에만 임시 유지)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 outline-none" />
+          </div>
+          <p class="text-[11px] text-slate-400">
+            * 긴 영상이나 최고 수준의 정확도가 필요할 때 유용합니다. 오디오만 추출하여 전송하므로 용량이 작습니다.
+          </p>
+        </div>
+
+        <!-- 옵션 C: 실시간 마이크 / 재생 녹음 Fallback -->
+        <div id="panelMic" class="engine-panel hidden flex-col gap-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5">
+          <p class="text-xs text-slate-300 font-medium">Web Speech API 실시간 받아쓰기</p>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            영상을 재생하면서 스피커 소리나 마이크 음성을 실시간으로 받아적어 타임스탬프 자막으로 기록합니다. (Chrome/Edge 권장)
+          </p>
+        </div>
+
+        <!-- 실행 버튼 및 진행 상태 -->
+        <button id="btnGenerate" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2">
+          <i data-lucide="wand-2" class="w-4 h-4"></i>
+          <span id="btnGenerateText">자막 생성 시작</span>
+        </button>
+
+        <!-- 진행률 표시 박스 -->
+        <div id="progressBox" class="hidden flex-col gap-2 bg-slate-950 border border-slate-800 rounded-xl p-3.5">
+          <div class="flex items-center justify-between text-xs">
+            <span id="progressStatus" class="text-indigo-300 font-medium">준비 중...</span>
+            <span id="progressPercent" class="text-slate-400 font-mono">0%</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="progressBar" class="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <p id="progressDetail" class="text-[11px] text-slate-500 truncate">오디오 트랙 분석 대기 중</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 우측 패널: 자막 타임라인 편집기 및 SRT 내보내기 (7컬럼) -->
+    <section class="lg:col-span-7 flex flex-col bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden min-h-[540px]">
+
+      <!-- 편집기 상단 툴바 -->
+      <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-900/90">
+        <div class="flex items-center gap-2.5">
+          <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+            <i data-lucide="list-video" class="w-4 h-4 text-indigo-400"></i>
+            3. 자막 편집 및 내보내기
+          </h2>
+          <span id="segmentCountBadge" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-mono">0개 문장</span>
+          <span id="detectedLangBadge" class="hidden text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">감지됨: -</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- 보기 전환 탭 (타임라인 편집 / SRT 원문 미리보기) -->
+          <div class="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button id="viewTimelineBtn" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 text-white transition">편집기</button>
+            <button id="viewRawBtn" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition">SRT 원문</button>
+          </div>
+
+          <button id="btnAddSegment" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="새 자막 줄 추가">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- 타임라인 리스트 뷰 -->
+      <div id="timelineView" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 max-h-[560px]">
+        <!-- 빈 상태 안내 -->
+        <div id="emptySubtitlesState" class="h-full min-h-[340px] flex flex-col items-center justify-center text-center p-6">
+          <div class="w-14 h-14 rounded-2xl bg-slate-800/80 text-slate-500 flex items-center justify-center mb-3">
+            <i data-lucide="captions" class="w-7 h-7"></i>
+          </div>
+          <p class="text-sm font-medium text-slate-300 mb-1">아직 생성된 자막이 없습니다</p>
+          <p class="text-xs text-slate-500 max-w-sm leading-relaxed">
+            좌측에서 영상이나 오디오 파일을 업로드한 뒤 <span class="text-indigo-400 font-medium">[자막 생성 시작]</span> 버튼을 누르면 자동으로 타임스탬프와 자막이 채워집니다.
+          </p>
+        </div>
+
+        <!-- 자막 아이템들이 동적으로 렌더링되는 컨테이너 -->
+        <div id="subtitleList" class="space-y-2.5 hidden"></div>
+      </div>
+
+      <!-- SRT 원문 미리보기 뷰 -->
+      <div id="rawView" class="hidden flex-1 flex-col p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs text-slate-400">표준 SubRip (.srt) 포맷 미리보기 (직접 수정 가능)</span>
+          <button id="btnCopySrt" class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 transition">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>복사</span>
+          </button>
+        </div>
+        <textarea id="rawSrtTextarea" class="flex-1 w-full min-h-[380px] bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed outline-none focus:border-indigo-500 resize-none" placeholder="1&#10;00:00:00,000 --> 00:00:02,500&#10;여기에 SRT 자막이 표시됩니다."></textarea>
+      </div>
+
+      <!-- 하단 다운로드 액션 바 -->
+      <div class="p-4 sm:p-5 border-t border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <button id="btnDownloadVtt" disabled class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+            <i data-lucide="file-text" class="w-3.5 h-3.5 text-slate-400"></i>
+            <span>.VTT</span>
+          </button>
+          <button id="btnDownloadTxt" disabled class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+            <i data-lucide="align-left" class="w-3.5 h-3.5 text-slate-400"></i>
+            <span>.TXT (대본)</span>
+          </button>
+        </div>
+
+        <button id="btnDownloadSrt" disabled class="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>SRT 다운로드</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 메인 애플리케이션 스크립트 (ES Module로 Transformers.js 로드) -->
+  <script type="module">
+    import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3';
+
+    // 브라우저 환경 설정 (로컬 캐시 활용, 외부 로컬 경로 비활성화)
+    env.allowLocalModels = false;
+    env.useBrowserCache = true;
+
+    // 전역 상태 관리
+    const state = {
+      file: null,
+      baseFileName: 'subtitles',
+      duration: 0,
+      engine: 'local', // 'local' | 'api' | 'mic'
+      segments: [], // { id, start, end, text }
+      isProcessing: false,
+      transcriber: null,
+      loadedModelName: null,
+      recognition: null,
+      isRecordingMic: false,
+      waveformPeaks: []
+    };
+
+    // DOM 요소 캐싱
+    const els = {
+      dropZone: document.getElementById('dropZone'),
+      fileInput: document.getElementById('fileInput'),
+      btnChangeFile: document.getElementById('btnChangeFile'),
+      mediaWrapper: document.getElementById('mediaWrapper'),
+      videoPlayer: document.getElementById('videoPlayer'),
+      videoSubtitleOverlay: document.getElementById('videoSubtitleOverlay'),
+      fileNameDisplay: document.getElementById('fileNameDisplay'),
+      fileMetaDisplay: document.getElementById('fileMetaDisplay'),
+      waveformCanvas: document.getElementById('waveformCanvas'),
+      languageSelect: document.getElementById('languageSelect'),
+      modelSelect: document.getElementById('modelSelect'),
+      apiEndpoint: document.getElementById('apiEndpoint'),
+      apiKeyInput: document.getElementById('apiKeyInput'),
+      btnGenerate: document.getElementById('btnGenerate'),
+      btnGenerateText: document.getElementById('btnGenerateText'),
+      progressBox: document.getElementById('progressBox'),
+      progressStatus: document.getElementById('progressStatus'),
+      progressPercent: document.getElementById('progressPercent'),
+      progressBar: document.getElementById('progressBar'),
+      progressDetail: document.getElementById('progressDetail'),
+      segmentCountBadge: document.getElementById('segmentCountBadge'),
+      detectedLangBadge: document.getElementById('detectedLangBadge'),
+      viewTimelineBtn: document.getElementById('viewTimelineBtn'),
+      viewRawBtn: document.getElementById('viewRawBtn'),
+      timelineView: document.getElementById('timelineView'),
+      rawView: document.getElementById('rawView'),
+      emptySubtitlesState: document.getElementById('emptySubtitlesState'),
+      subtitleList: document.getElementById('subtitleList'),
+      rawSrtTextarea: document.getElementById('rawSrtTextarea'),
+      btnAddSegment: document.getElementById('btnAddSegment'),
+      btnCopySrt: document.getElementById('btnCopySrt'),
+      btnDownloadSrt: document.getElementById('btnDownloadSrt'),
+      btnDownloadVtt: document.getElementById('btnDownloadVtt'),
+      btnDownloadTxt: document.getElementById('btnDownloadTxt'),
+      btnSampleDemo: document.getElementById('btnSampleDemo'),
+      toastContainer: document.getElementById('toastContainer')
+    };
+
+    // Lucide 아이콘 초기화
+    lucide.createIcons();
+
+    // ==========================================
+    // 유틸리티: 토스트 알림 & 시간 포맷 변환
+    // ==========================================
+    function showToast(message, type = 'info') {
+      const colors = {
+        info: 'bg-slate-800 border-slate-700 text-slate-100',
+        success: 'bg-emerald-950/90 border-emerald-700 text-emerald-200',
+        error: 'bg-rose-950/90 border-rose-700 text-rose-200',
+        warning: 'bg-amber-950/90 border-amber-700 text-amber-200'
+      };
+      const icons = {
+        info: 'info',
+        success: 'check-circle-2',
+        error: 'alert-circle',
+        warning: 'alert-triangle'
+      };
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-medium transition-all duration-300 translate-y-0 opacity-100 ${colors[type]}`;
+      toast.innerHTML = `<i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
+      els.toastContainer.appendChild(toast);
+      lucide.createIcons({ root: toast });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3800);
+    }
+
+    // 초(seconds) -> SRT 타임스탬프 (00:00:00,000)
+    function formatSrtTime(sec) {
+      if (isNaN(sec) || sec < 0) sec = 0;
+      const hours = Math.floor(sec / 3600);
+      const minutes = Math.floor((sec % 3600) / 60);
+      const seconds = Math.floor(sec % 60);
+      const ms = Math.round((sec - Math.floor(sec)) * 1000);
+      return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
+    }
+
+    // 초(seconds) -> VTT 타임스탬프 (00:00:00.000)
+    function formatVttTime(sec) {
+      return formatSrtTime(sec).replace(',', '.');
+    }
+
+    // SRT 타임스탬프 문자열 -> 초(seconds)
+    function parseSrtTime(timeStr) {
+      const clean = timeStr.trim().replace('.', ',');
+      const parts = clean.split(':');
+      if (parts.length !== 3) return 0;
+      const hours = parseInt(parts[0], 10) || 0;
+      const minutes = parseInt(parts[1], 10) || 0;
+      const secParts = parts[2].split(',');
+      const seconds = parseInt(secParts[0], 10) || 0;
+      const ms = parseInt((secParts[1] || '0').padEnd(3, '0').slice(0, 3), 10) || 0;
+      return hours * 3600 + minutes * 60 + seconds + ms / 1000;
+    }
+
+    // 진행률 UI 업데이트
+    function updateProgress(status, percent, detail = '') {
+      els.progressBox.classList.remove('hidden');
+      els.progressBox.classList.add('flex');
+      els.progressStatus.textContent = status;
+      els.progressPercent.textContent = `${Math.round(percent)}%`;
+      els.progressBar.style.width = `${Math.min(100, Math.max(0, percent))}%`;
+      if (detail) els.progressDetail.textContent = detail;
+    }
+
+    // ==========================================
+    // 1. 파일 업로드 및 오디오 파형 시각화
+    // ==========================================
+    els.dropZone.addEventListener('click', () => els.fileInput.click());
+    els.btnChangeFile.addEventListener('click', () => els.fileInput.click());
+
+    els.dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      els.dropZone.classList.add('border-indigo-500', 'bg-indigo-500/10');
+    });
+
+    els.dropZone.addEventListener('dragleave', () => {
+      els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/10');
+    });
+
+    els.dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/10');
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleFileSelect(e.dataTransfer.files[0]);
+      }
+    });
+
+    els.fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        handleFileSelect(e.target.files[0]);
+      }
+    });
+
+    async function handleFileSelect(file) {
+      state.file = file;
+      state.baseFileName = file.name.replace(/\.[^/.]+$/, '') || 'subtitles';
+
+      const objectUrl = URL.createObjectURL(file);
+      els.videoPlayer.src = objectUrl;
+
+      els.dropZone.classList.add('hidden');
+      els.mediaWrapper.classList.remove('hidden');
+      els.mediaWrapper.classList.add('flex');
+      els.btnChangeFile.classList.remove('hidden');
+
+      const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+      els.fileNameDisplay.textContent = file.name;
+      els.fileMetaDisplay.textContent = `로딩 중... • ${sizeMB} MB`;
+
+      els.videoPlayer.onloadedmetadata = () => {
+        state.duration = els.videoPlayer.duration;
+        const mins = Math.floor(state.duration / 60);
+        const secs = Math.floor(state.duration % 60);
+        els.fileMetaDisplay.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} • ${sizeMB} MB`;
+      };
+
+      showToast(`'${file.name}' 파일이 로드되었습니다.`, 'success');
+
+      // 파형 미리보기 생성 시도
+      try {
+        await generateWaveformPreview(file);
+      } catch (err) {
+        console.warn('파형 생성 생략:', err);
+      }
+    }
+
+    async function generateWaveformPreview(file) {
+      const arrayBuffer = await file.arrayBuffer();
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      const rawData = audioBuffer.getChannelData(0);
+      const samples = 100;
+      const blockSize = Math.floor(rawData.length / samples);
+      const peaks = [];
+      for (let i = 0; i < samples; i++) {
+        let sum = 0;
+        for (let j = 0; j < blockSize; j++) {
+          sum += Math.abs(rawData[i * blockSize + j]);
+        }
+        peaks.push(sum / blockSize);
+      }
+      const maxPeak = Math.max(...peaks, 0.01);
+      state.waveformPeaks = peaks.map(p => p / maxPeak);
+      drawWaveform(0);
+      await audioCtx.close();
+    }
+
+    function drawWaveform(progressRatio = 0) {
+      const canvas = els.waveformCanvas;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = rect.width * window.devicePixelRatio;
+      canvas.height = rect.height * window.devicePixelRatio;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+      const width = rect.width;
+      const height = rect.height;
+      ctx.clearRect(0, 0, width, height);
+
+      const peaks = state.waveformPeaks.length ? state.waveformPeaks : Array.from({ length: 80 }, (_, i) => 0.2 + 0.5 * Math.abs(Math.sin(i * 0.3)));
+      const barWidth = width / peaks.length;
+
+      peaks.forEach((peak, idx) => {
+        const x = idx * barWidth;
+        const barH = Math.max(3, peak * (height - 8));
+        const y = (height - barH) / 2;
+        const ratio = idx / peaks.length;
+        ctx.fillStyle = ratio <= progressRatio ? '#6366f1' : '#334155';
+        ctx.beginPath();
+        ctx.roundRect(x + 1, y, Math.max(1.5, barWidth - 2), barH, 2);
+        ctx.fill();
+      });
+    }
+
+    // 파형 클릭 시 해당 위치로 영상 이동
+    els.waveformCanvas.addEventListener('click', (e) => {
+      if (!state.duration) return;
+      const rect = els.waveformCanvas.getBoundingClientRect();
+      const ratio = (e.clientX - rect.left) / rect.width;
+      els.videoPlayer.currentTime = ratio * state.duration;
+    });
+
+    window.addEventListener('resize', () => {
+      if (state.file) {
+        const ratio = state.duration ? els.videoPlayer.currentTime / state.duration : 0;
+        drawWaveform(ratio);
+      }
+    });
+
+    // ==========================================
+    // 2. 엔진 탭 전환 로직
+    // ==========================================
+    document.querySelectorAll('.engine-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.engine-tab').forEach(t => {
+          t.classList.remove('bg-indigo-600', 'text-white', 'shadow');
+          t.classList.add('text-slate-400');
+        });
+        tab.classList.add('bg-indigo-600', 'text-white', 'shadow');
+        tab.classList.remove('text-slate-400');
+
+        state.engine = tab.dataset.engine;
+        document.querySelectorAll('.engine-panel').forEach(p => p.classList.add('hidden'));
+        if (state.engine === 'local') {
+          document.getElementById('panelLocal').classList.remove('hidden');
+          document.getElementById('panelLocal').classList.add('flex');
+          els.btnGenerateText.textContent = 'AI 자막 생성 시작';
+        } else if (state.engine === 'api') {
+          document.getElementById('panelApi').classList.remove('hidden');
+          document.getElementById('panelApi').classList.add('flex');
+          els.btnGenerateText.textContent = 'API로 자막 추출하기';
+        } else {
+          document.getElementById('panelMic').classList.remove('hidden');
+          document.getElementById('panelMic').classList.add('flex');
+          els.btnGenerateText.textContent = state.isRecordingMic ? '실시간 인식 중지' : '실시간 받아쓰기 시작';
+        }
+      });
+    });
+
+    // ==========================================
+    // 3. 오디오 추출 및 16kHz 모노 리샘플링
+    // ==========================================
+    async function extractAudio16kHz(file) {
+      updateProgress('오디오 트랙 추출 중...', 10, '영상에서 오디오 데이터를 디코딩하고 있습니다.');
+      const arrayBuffer = await file.arrayBuffer();
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const decoded = await audioCtx.decodeAudioData(arrayBuffer);
+
+      updateProgress('16kHz 음성 포맷 변환 중...', 20, 'AI 모델 입력을 위해 모노 채널로 리샘플링합니다.');
+      const targetSampleRate = 16000;
+      const offlineCtx = new OfflineAudioContext(1, Math.ceil(decoded.duration * targetSampleRate), targetSampleRate);
+      const source = offlineCtx.createBufferSource();
+      source.buffer = decoded;
+      source.connect(offlineCtx.destination);
+      source.start(0);
+
+      const renderedBuffer = await offlineCtx.startRendering();
+      await audioCtx.close();
+      return renderedBuffer.getChannelData(0);
+    }
+
+    // Float32Array(16kHz) -> WAV Blob (API 전송용)
+    function encodeWAV(samples, sampleRate = 16000) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const writeString = (offset, string) => {
+        for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i));
+      };
+      writeString(0, 'RIFF');
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeString(8, 'WAVE');
+      writeString(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeString(36, 'data');
+      view.setUint32(40, samples.length * 2, true);
+
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      return new Blob([view], { type: 'audio/wav' });
+    }
+
+    // ==========================================
+    // 4. 자막 생성 실행 (내장 AI / API / 실시간)
+    // ==========================================
+    els.btnGenerate.addEventListener('click', async () => {
+      if (state.engine === 'mic') {
+        toggleMicRecognition();
+        return;
+      }
+
+      if (!state.file) {
+        showToast('먼저 영상 또는 오디오 파일을 업로드해주세요.', 'warning');
+        return;
+      }
+
+      if (state.isProcessing) return;
+      state.isProcessing = true;
+      els.btnGenerate.disabled = true;
+
+      try {
+        if (state.engine === 'local') {
+          await runLocalWhisper();
+        } else if (state.engine === 'api') {
+          await runApiWhisper();
+        }
+      } catch (err) {
+        console.error(err);
+        showToast(`자막 생성 오류: ${err.message || '알 수 없는 오류'}`, 'error');
+        updateProgress('오류 발생', 0, err.message || '처리에 실패했습니다.');
+      } finally {
+        state.isProcessing = false;
+        els.btnGenerate.disabled = false;
+      }
+    });
+
+    // 옵션 A: 브라우저 내장 Whisper AI (Transformers.js)
+    async function runLocalWhisper() {
+      const audioData = await extractAudio16kHz(state.file);
+      const modelId = els.modelSelect.value;
+      const selectedLang = els.languageSelect.value;
+
+      // 모델 로드 (최초 1회 다운로드)
+      if (!state.transcriber || state.loadedModelName !== modelId) {
+        updateProgress('AI 모델 다운로드 및 초기화 중...', 25, `${modelId} 준비 중 (최초 1회 소요)`);
+        const hasWebGPU = !!navigator.gpu;
+        state.transcriber = await pipeline('automatic-speech-recognition', modelId, {
+          device: hasWebGPU ? 'webgpu' : 'wasm',
+          dtype: hasWebGPU ? 'fp32' : 'q8',
+          progress_callback: (info) => {
+            if (info.status === 'progress' && info.progress) {
+              const p = 25 + (info.progress * 0.35); // 25% ~ 60%
+              updateProgress('AI 모델 다운로드 중...', p, `${info.file || '모델 가중치'} (${Math.round(info.progress)}%)`);
+            }
+          }
+        });
+        state.loadedModelName = modelId;
+      }
+
+      updateProgress('음성 인식 및 자막 생성 중...', 65, '긴 영상은 30초 단위로 분할하여 분석합니다.');
+
+      const options = {
+        chunk_length_s: 30,
+        stride_length_s: 5,
+        return_timestamps: true,
+        task: 'transcribe'
+      };
+
+      // 자동 인식이 아닐 경우 언어 명시
+      if (selectedLang !== 'auto') {
+        options.language = selectedLang;
+      }
+
+      const result = await state.transcriber(audioData, options);
+      updateProgress('자막 타임스탬프 정리 중...', 95, 'SRT 세그먼트를 구성하고 있습니다.');
+
+      const chunks = result.chunks || [];
+      if (chunks.length === 0 && result.text) {
+        state.segments = [{
+          id: crypto.randomUUID(),
+          start: 0,
+          end: state.duration || 5,
+          text: result.text.trim()
+        }];
+      } else {
+        state.segments = chunks
+          .filter(c => c.text && c.text.trim().length > 0)
+          .map((c, idx) => {
+            const start = Array.isArray(c.timestamp) ? (c.timestamp[0] ?? 0) : 0;
+            let end = Array.isArray(c.timestamp) ? (c.timestamp[1] ?? start + 2.5) : start + 2.5;
+            if (end <= start) end = start + 2.0;
+            return {
+              id: crypto.randomUUID(),
+              start,
+              end,
+              text: c.text.trim()
+            };
+          });
+      }
+
+      // 감지된 언어 배지 표시
+      const langLabel = selectedLang === 'auto' ? '자동 인식 완료' : els.languageSelect.options[els.languageSelect.selectedIndex].text;
+      els.detectedLangBadge.textContent = langLabel;
+      els.detectedLangBadge.classList.remove('hidden');
+
+      updateProgress('완료!', 100, `총 ${state.segments.length}개의 자막 문장이 생성되었습니다.`);
+      renderSubtitles();
+      showToast(`자막 생성이 완료되었습니다! (${state.segments.length}개 문장)`, 'success');
+    }
+
+    // 옵션 B: OpenAI / 호환 Whisper API
+    async function runApiWhisper() {
+      const apiKey = els.apiKeyInput.value.trim();
+      const endpoint = els.apiEndpoint.value.trim();
+      if (!apiKey) {
+        throw new Error('API Key를 입력해주세요.');
+      }
+
+      const audioData = await extractAudio16kHz(state.file);
+      updateProgress('오디오 압축 중...', 45, 'API 전송을 위해 16kHz WAV 파일로 변환 중...');
+      const wavBlob = encodeWAV(audioData, 16000);
+
+      updateProgress('Whisper API 요청 전송 중...', 65, '클라우드 서버에서 음성을 분석하고 있습니다...');
+      const formData = new FormData();
+      formData.append('file', wavBlob, 'audio.wav');
+      formData.append('model', 'whisper-1');
+      formData.append('response_format', 'verbose_json');
+
+      const langMap = {
+        korean: 'ko', english: 'en', japanese: 'ja', chinese: 'zh',
+        indonesian: 'id', spanish: 'es', french: 'fr', german: 'de',
+        vietnamese: 'vi', thai: 'th'
+      };
+      const selectedLang = els.languageSelect.value;
+      if (selectedLang !== 'auto' && langMap[selectedLang]) {
+        formData.append('language', langMap[selectedLang]);
+      }
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${apiKey}` },
+        body: formData
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error?.message || `HTTP ${response.status} 오류`);
+      }
+
+      const data = await response.json();
+      if (data.segments && data.segments.length > 0) {
+        state.segments = data.segments.map(seg => ({
+          id: crypto.randomUUID(),
+          start: seg.start,
+          end: seg.end,
+          text: seg.text.trim()
+        }));
+      } else if (data.text) {
+        state.segments = [{
+          id: crypto.randomUUID(),
+          start: 0,
+          end: state.duration || 5,
+          text: data.text.trim()
+        }];
+      }
+
+      if (data.language) {
+        els.detectedLangBadge.textContent = `감지된 언어: ${data.language.toUpperCase()}`;
+        els.detectedLangBadge.classList.remove('hidden');
+      }
+
+      updateProgress('완료!', 100, `API로부터 ${state.segments.length}개 자막을 받아왔습니다.`);
+      renderSubtitles();
+      showToast('API 자막 추출이 완료되었습니다!', 'success');
+    }
+
+    // 옵션 C: 실시간 음성 인식 (Web Speech API Fallback)
+    function toggleMicRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        showToast('이 브라우저는 Web Speech API를 지원하지 않습니다. Chrome을 이용해주세요.', 'error');
+        return;
+      }
+
+      if (state.isRecordingMic) {
+        state.isRecordingMic = false;
+        if (state.recognition) state.recognition.stop();
+        els.btnGenerateText.textContent = '실시간 받아쓰기 시작';
+        els.btnGenerate.classList.remove('from-rose-600', 'to-red-600');
+        showToast('실시간 받아쓰기가 중지되었습니다.', 'info');
+        return;
+      }
+
+      const recognition = new SpeechRecognition();
+      const bcp47Map = {
+        auto: 'ko-KR', korean: 'ko-KR', english: 'en-US', japanese: 'ja-JP',
+        chinese: 'zh-CN', indonesian: 'id-ID', spanish: 'es-ES', french: 'fr-FR',
+        german: 'de-DE', vietnamese: 'vi-VN', thai: 'th-TH'
+      };
+      recognition.lang = bcp47Map[els.languageSelect.value] || 'ko-KR';
+      recognition.continuous = true;
+      recognition.interimResults = false;
+
+      let speechStartTime = els.videoPlayer.currentTime || 0;
+
+      recognition.onspeechstart = () => {
+        speechStartTime = els.videoPlayer.currentTime || 0;
+      };
+
+      recognition.onresult = (event) => {
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) {
+            const transcript = event.results[i][0].transcript.trim();
+            const endTime = Math.max(speechStartTime + 1.5, els.videoPlayer.currentTime || speechStartTime + 2.5);
+            if (transcript) {
+              state.segments.push({
+                id: crypto.randomUUID(),
+                start: speechStartTime,
+                end: endTime,
+                text: transcript
+              });
+              speechStartTime = endTime;
+              renderSubtitles();
+            }
+          }
+        }
+      };
+
+      recognition.onerror = (e) => {
+        console.warn('SpeechRecognition error:', e.error);
+      };
+
+      recognition.onend = () => {
+        if (state.isRecordingMic) recognition.start();
+      };
+
+      state.recognition = recognition;
+      state.isRecordingMic = true;
+      recognition.start();
+
+      if (state.file && els.videoPlayer.paused) {
+        els.videoPlayer.play().catch(() => {});
+      }
+
+      els.btnGenerateText.textContent = '실시간 인식 중지 (클릭)';
+      els.btnGenerate.classList.add('from-rose-600', 'to-red-600');
+      showToast('실시간 음성 인식을 시작했습니다. 영상을 재생하거나 말씀하세요.', 'info');
+    }
+
+    // ==========================================
+    // 5. 자막 렌더링, 편집 및 비디오 싱크
+    // ==========================================
+    function generateSrtString() {
+      return state.segments.map((seg, idx) => {
+        return `${idx + 1}\n${formatSrtTime(seg.start)} --> ${formatSrtTime(seg.end)}\n${seg.text}`;
+      }).join('\n\n');
+    }
+
+    function renderSubtitles() {
+      const count = state.segments.length;
+      els.segmentCountBadge.textContent = `${count}개 문장`;
+
+      const hasSubtitles = count > 0;
+      els.btnDownloadSrt.disabled = !hasSubtitles;
+      els.btnDownloadVtt.disabled = !hasSubtitles;
+      els.btnDownloadTxt.disabled = !hasSubtitles;
+
+      if (!hasSubtitles) {
+        els.emptySubtitlesState.classList.remove('hidden');
+        els.subtitleList.classList.add('hidden');
+        els.rawSrtTextarea.value = '';
+        return;
+      }
+
+      els.emptySubtitlesState.classList.add('hidden');
+      els.subtitleList.classList.remove('hidden');
+      els.subtitleList.innerHTML = '';
+
+      state.segments.forEach((seg, index) => {
+        const card = document.createElement('div');
+        card.dataset.id = seg.id;
+        card.className = 'subtitle-card bg-slate-950/80 border border-slate-800 hover:border-slate-700 rounded-xl p-3 transition-all group';
+
+        card.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-2">
+              <button type="button" class="btn-seek px-2 py-0.5 rounded-md bg-indigo-500/15 hover:bg-indigo-500/30 text-indigo-300 font-mono text-xs font-semibold transition flex items-center gap-1" title="이 위치부터 영상 재생">
+                <i data-lucide="play" class="w-3 h-3"></i>
+                #${index + 1}
+              </button>
+              <div class="flex items-center gap-1 text-xs font-mono">
+                <input type="text" value="${formatSrtTime(seg.start)}" class="input-start w-28 bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded px-2 py-1 text-slate-300 text-center outline-none" />
+                <span class="text-slate-600">→</span>
+                <input type="text" value="${formatSrtTime(seg.end)}" class="input-end w-28 bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded px-2 py-1 text-slate-300 text-center outline-none" />
+              </div>
+            </div>
+            <div class="flex items-center gap-1 opacity-80 group-hover:opacity-100">
+              ${index < count - 1 ? `
+              <button type="button" class="btn-merge p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-indigo-300 transition" title="다음 줄과 합치기">
+                <i data-lucide="merge" class="w-3.5 h-3.5"></i>
+              </button>` : ''}
+              <button type="button" class="btn-delete p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition" title="삭제">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+          <textarea rows="2" class="input-text w-full bg-slate-900/70 border border-slate-800/80 focus:border-indigo-500 rounded-lg px-3 py-2 text-sm text-slate-100 leading-relaxed outline-none resize-none transition">${seg.text}</textarea>
+        `;
+
+        // 이벤트 바인딩
+        card.querySelector('.btn-seek').addEventListener('click', () => {
+          if (state.file) {
+            els.videoPlayer.currentTime = seg.start;
+            els.videoPlayer.play().catch(() => {});
+          }
+        });
+
+        card.querySelector('.input-start').addEventListener('change', (e) => {
+          seg.start = parseSrtTime(e.target.value);
+          e.target.value = formatSrtTime(seg.start);
+          syncRawTextarea();
+        });
+
+        card.querySelector('.input-end').addEventListener('change', (e) => {
+          seg.end = parseSrtTime(e.target.value);
+          e.target.value = formatSrtTime(seg.end);
+          syncRawTextarea();
+        });
+
+        card.querySelector('.input-text').addEventListener('input', (e) => {
+          seg.text = e.target.value;
+          syncRawTextarea();
+        });
+
+        const mergeBtn = card.querySelector('.btn-merge');
+        if (mergeBtn) {
+          mergeBtn.addEventListener('click', () => {
+            const nextSeg = state.segments[index + 1];
+            seg.end = nextSeg.end;
+            seg.text = `${seg.text} ${nextSeg.text}`.trim();
+            state.segments.splice(index + 1, 1);
+            renderSubtitles();
+          });
+        }
+
+        card.querySelector('.btn-delete').addEventListener('click', () => {
+          state.segments.splice(index, 1);
+          renderSubtitles();
+        });
+
+        els.subtitleList.appendChild(card);
+      });
+
+      lucide.createIcons({ root: els.subtitleList });
+      syncRawTextarea();
+    }
+
+    function syncRawTextarea() {
+      els.rawSrtTextarea.value = generateSrtString();
+    }
+
+    // 원문 텍스트 수정 시 역파싱하여 segments 반영
+    els.rawSrtTextarea.addEventListener('change', () => {
+      const blocks = els.rawSrtTextarea.value.trim().split(/\n\s*\n/);
+      const parsed = [];
+      for (const block of blocks) {
+        const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+        if (lines.length >= 2) {
+          const timeLineIdx = lines[0].includes('-->') ? 0 : 1;
+          if (lines[timeLineIdx] && lines[timeLineIdx].includes('-->')) {
+            const [s, e] = lines[timeLineIdx].split('-->');
+            const text = lines.slice(timeLineIdx + 1).join('\n');
+            parsed.push({
+              id: crypto.randomUUID(),
+              start: parseSrtTime(s),
+              end: parseSrtTime(e),
+              text
+            });
+          }
+        }
+      }
+      if (parsed.length > 0) {
+        state.segments = parsed;
+        renderSubtitles();
+      }
+    });
+
+    // 새 자막 줄 추가
+    els.btnAddSegment.addEventListener('click', () => {
+      const lastSeg = state.segments[state.segments.length - 1];
+      const start = lastSeg ? lastSeg.end + 0.2 : (els.videoPlayer.currentTime || 0);
+      const end = start + 2.5;
+      state.segments.push({
+        id: crypto.randomUUID(),
+        start,
+        end,
+        text: '새 자막 내용을 입력하세요.'
+      });
+      renderSubtitles();
+      els.timelineView.scrollTop = els.timelineView.scrollHeight;
+    });
+
+    // 영상 재생 시간과 자막 하이라이트/오버레이 동기화
+    els.videoPlayer.addEventListener('timeupdate', () => {
+      const current = els.videoPlayer.currentTime;
+      if (state.duration) {
+        drawWaveform(current / state.duration);
+      }
+
+      const activeSeg = state.segments.find(s => current >= s.start && current <= s.end);
+      const overlaySpan = els.videoSubtitleOverlay.querySelector('span');
+
+      if (activeSeg) {
+        els.videoSubtitleOverlay.classList.remove('hidden');
+        overlaySpan.textContent = activeSeg.text;
+      } else {
+        els.videoSubtitleOverlay.classList.add('hidden');
+      }
+
+      document.querySelectorAll('.subtitle-card').forEach(card => {
+        if (activeSeg && card.dataset.id === activeSeg.id) {
+          card.classList.add('subtitle-active');
+        } else {
+          card.classList.remove('subtitle-active');
+        }
+      });
+    });
+
+    // ==========================================
+    // 6. 뷰 전환 및 파일 다운로드 (.SRT, .VTT, .TXT)
+    // ==========================================
+    els.viewTimelineBtn.addEventListener('click', () => {
+      els.viewTimelineBtn.classList.add('bg-slate-800', 'text-white');
+      els.viewTimelineBtn.classList.remove('text-slate-400');
+      els.viewRawBtn.classList.remove('bg-slate-800', 'text-white');
+      els.viewRawBtn.classList.add('text-slate-400');
+
+      els.timelineView.classList.remove('hidden');
+      els.rawView.classList.add('hidden');
+      els.rawView.classList.remove('flex');
+    });
+
+    els.viewRawBtn.addEventListener('click', () => {
+      els.viewRawBtn.classList.add('bg-slate-800', 'text-white');
+      els.viewRawBtn.classList.remove('text-slate-400');
+      els.viewTimelineBtn.classList.remove('bg-slate-800', 'text-white');
+      els.viewTimelineBtn.classList.add('text-slate-400');
+
+      els.timelineView.classList.add('hidden');
+      els.rawView.classList.remove('hidden');
+      els.rawView.classList.add('flex');
+      syncRawTextarea();
+    });
+
+    // 클립보드 복사 (execCommand 사용)
+    els.btnCopySrt.addEventListener('click', () => {
+      els.rawSrtTextarea.select();
+      document.execCommand('copy');
+      showToast('SRT 자막 내용이 클립보드에 복사되었습니다.', 'success');
+    });
+
+    function triggerDownload(content, extension, mimeType) {
+      const blob = new Blob(['\uFEFF' + content], { type: `${mimeType};charset=utf-8` });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${state.baseFileName}.${extension}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`'${state.baseFileName}.${extension}' 파일이 다운로드되었습니다.`, 'success');
+    }
+
+    els.btnDownloadSrt.addEventListener('click', () => {
+      if (!state.segments.length) return;
+      triggerDownload(generateSrtString(), 'srt', 'application/x-subrip');
+    });
+
+    els.btnDownloadVtt.addEventListener('click', () => {
+      if (!state.segments.length) return;
+      const vttBody = state.segments.map((seg, idx) => {
+        return `${idx + 1}\n${formatVttTime(seg.start)} --> ${formatVttTime(seg.end)}\n${seg.text}`;
+      }).join('\n\n');
+      triggerDownload(`WEBVTT\n\n${vttBody}`, 'vtt', 'text/vtt');
+    });
+
+    els.btnDownloadTxt.addEventListener('click', () => {
+      if (!state.segments.length) return;
+      const txtBody = state.segments.map(seg => seg.text).join('\n');
+      triggerDownload(txtBody, 'txt', 'text/plain');
+    });
+
+    // 샘플 데모 데이터 로드 버튼
+    els.btnSampleDemo.addEventListener('click', () => {
+      state.segments = [
+        { id: crypto.randomUUID(), start: 0.0, end: 2.8, text: '안녕하세요! AI 자막 생성기 SRT Studio에 오신 것을 환영합니다.' },
+        { id: crypto.randomUUID(), start: 2.9, end: 6.2, text: '영상을 업로드하면 언어를 자동으로 인식하여 타임스탬프 자막을 만들어줍니다.' },
+        { id: crypto.randomUUID(), start: 6.4, end: 9.8, text: '생성된 자막은 우측 편집기에서 시간과 문장을 자유롭게 수정할 수 있습니다.' },
+        { id: crypto.randomUUID(), start: 10.0, end: 13.5, text: '편집이 끝나면 하단의 SRT 다운로드 버튼을 눌러 바로 저장해보세요!' }
+      ];
+      els.detectedLangBadge.textContent = '샘플 미리보기 (한국어)';
+      els.detectedLangBadge.classList.remove('hidden');
+      renderSubtitles();
+      showToast('샘플 자막 데이터를 불러왔습니다. 편집 및 다운로드를 테스트해보세요!', 'info');
+    });
+  </script>
+</body>
+</html>
